@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Dijkstra Visualizer</title>
+<meta charset="UTF-8">
+
+<style>
+body {
+    font-family: 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg,#1e3c72,#2a5298);
+    color: white;
+    text-align: center;
+}
+
+h2 { margin-top: 10px; }
+
+canvas {
+    border-radius: 15px;
+    background: #fff;
+    box-shadow: 0 0 20px rgba(0,0,0,0.5);
+    margin-top: 15px;
+}
+
+button {
+    margin: 6px;
+    padding: 10px 15px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(45deg,#ff9800,#ff5722);
+    color: white;
+    font-weight: bold;
+}
+
+table {
+    margin: 15px auto;
+    border-collapse: collapse;
+    background: white;
+    color: black;
+}
+td, th {
+    border: 1px solid #ccc;
+    padding: 8px;
+}
+th { background:#007bff; color:white; }
+
+.popup {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%,-50%);
+    background: linear-gradient(135deg,#ff7e5f,#feb47b);
+    padding: 20px;
+    border-radius: 12px;
+    display: none;
+    box-shadow: 0 0 20px black;
+}
+
+.popup input {
+    padding: 10px;
+    width: 180px;
+    border-radius: 6px;
+    border: none;
+    margin-top: 10px;
+}
+
+.popup button {
+    margin-top: 10px;
+    background: black;
+}
+</style>
+</head>
+
+<body>
+
+<h2>Dijkstra SPT Visualizer</h2>
+
+<canvas id="canvas" width="600" height="350"></canvas><br>
+
+<button onclick="mode='add'">Add Nodes</button>
+<button onclick="mode='connect'">Connect</button>
+<button onclick="undo()">Undo</button>
+<button onclick="clearAll()">Clear</button>
+<button onclick="openStart()">Run</button>
+
+<div id="info"></div>
+<div id="table"></div>
+
+<!-- COST BOX -->
+<div id="costBox" class="popup">
+    <h3>Enter Cost</h3>
+    <input type="number" id="costInput" placeholder="Cost">
+    <br>
+    <button onclick="saveCost()">OK</button>
+</div>
+
+<!-- START NODE BOX -->
+<div id="startBox" class="popup">
+    <h3>Start Node (A, B, C)</h3>
+    <input type="text" id="startInput" placeholder="Enter Node">
+    <br>
+    <button onclick="run()">Start</button>
+</div>
+
+<script>
+let canvas = document.getElementById("canvas");
+let ctx = canvas.getContext("2d");
+
+let nodes=[], edges=[], mode="add", selected=[], tempEdge=null;
+
+function draw(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    edges.forEach(e=>{
+        let a=nodes[e.u], b=nodes[e.v];
+        ctx.beginPath();
+        ctx.moveTo(a.x,a.y);
+        ctx.lineTo(b.x,b.y);
+        ctx.strokeStyle = e.h ? "red" : "#444";
+        ctx.lineWidth = e.h ? 4 : 2;
+        ctx.stroke();
+
+        ctx.fillText(e.w,(a.x+b.x)/2,(a.y+b.y)/2);
+    });
+
+    nodes.forEach((n,i)=>{
+        ctx.beginPath();
+        ctx.arc(n.x,n.y,18,0,2*Math.PI);
+        ctx.fillStyle="#00c6ff";
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle="#000";
+        ctx.fillText(String.fromCharCode(65+i),n.x-6,n.y+5);
+    });
+}
+
+canvas.onclick = function(e){
+    let x=e.offsetX, y=e.offsetY;
+
+    for(let i=0;i<nodes.length;i++){
+        if(Math.hypot(nodes[i].x-x,nodes[i].y-y)<18){
+            if(mode==="connect"){
+                selected.push(i);
+                if(selected.length===2){
+                    tempEdge = {u:selected[0], v:selected[1]};
+                    document.getElementById("costBox").style.display="block";
+                    selected=[];
+                }
+            }
+            return;
+        }
+    }
+
+    if(mode==="add"){
+        nodes.push({x,y});
+        draw();
+    }
+};
+
+function saveCost(){
+    let w = document.getElementById("costInput").value;
+    if(w!=="" && w>=0){
+        edges.push({u:tempEdge.u, v:tempEdge.v, w:+w, h:false});
+    }
+    document.getElementById("costBox").style.display="none";
+    document.getElementById("costInput").value="";
+    draw();
+}
+
+function openStart(){
+    document.getElementById("startBox").style.display="block";
+}
+
+function undo(){
+    if(edges.length>0) edges.pop();
+    else if(nodes.length>0) nodes.pop();
+    draw();
+}
+
+function clearAll(){
+    nodes=[]; edges=[];
+    draw();
+    document.getElementById("table").innerHTML="";
+    document.getElementById("info").innerHTML="";
+}
+
+function run(){
+    document.getElementById("startBox").style.display="none";
+
+    let n=nodes.length;
+    if(n===0) return alert("Add nodes first");
+
+    let graph=Array.from({length:n},()=>Array(n).fill(0));
+
+    edges.forEach(e=>{
+        graph[e.u][e.v]=e.w;
+        graph[e.v][e.u]=e.w;
+        e.h=false;
+    });
+
+    let s=document.getElementById("startInput").value.toUpperCase();
+    let start=s.charCodeAt(0)-65;
+
+    let dist=Array(n).fill(Infinity),
+        visited=Array(n).fill(false),
+        parent=Array(n).fill(-1);
+
+    dist[start]=0;
+
+    let table="<table><tr><th>Step</th>";
+    for(let i=0;i<n;i++) table+=`<th>${String.fromCharCode(65+i)}</th>`;
+    table+="</tr>";
+
+    for(let step=0;step<n;step++){
+        let u=-1;
+        for(let i=0;i<n;i++){
+            if(!visited[i] && (u===-1 || dist[i]<dist[u])) u=i;
+        }
+
+        visited[u]=true;
+
+        table+=`<tr><td>${step+1}</td>`;
+        for(let i=0;i<n;i++){
+            table+=`<td>${dist[i]===Infinity?"Infinity":dist[i]}</td>`;
+        }
+        table+="</tr>";
+
+        for(let v=0;v<n;v++){
+            if(!visited[v] && graph[u][v]!=0){
+                let nd=dist[u]+graph[u][v];
+                if(nd<dist[v]){
+                    dist[v]=nd;
+                    parent[v]=u;
+                }
+            }
+        }
+    }
+
+    table+="</table>";
+    document.getElementById("table").innerHTML=table;
+
+    for(let v=0;v<n;v++){
+        if(parent[v]!==-1){
+            edges.forEach(e=>{
+                if((e.u===parent[v] && e.v===v)||(e.v===parent[v] && e.u===v)){
+                    e.h=true;
+                }
+            });
+        }
+    }
+
+    draw();
+
+    let info="<b>Shortest Paths:</b><br>";
+    for(let i=0;i<n;i++){
+        info+=`Distance from ${String.fromCharCode(65+start)} to ${String.fromCharCode(65+i)} = ${dist[i]===Infinity?"Infinity":dist[i]}<br>`;
+    }
+
+    document.getElementById("info").innerHTML=info;
+}
+
+draw();
+</script>
+
+</body>
+</html>
